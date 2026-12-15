@@ -1,8 +1,17 @@
-"""BuildPath AI - Main Application Entry Point"""
+"""BuildBuddy - Main Application Entry Point"""
 import os
+import sys
 from dotenv import load_dotenv
 
-load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+NEW_SUBDIR = os.path.join(BASE_DIR, 'new')
+
+# Ensure local modules (db, middleware, routes) are discoverable on Render/Linux
+for path in (BASE_DIR, NEW_SUBDIR):
+    if os.path.isdir(path) and path not in sys.path:
+        sys.path.insert(0, path)
+
+load_dotenv(os.path.join(BASE_DIR, '.env'))
 
 
 def validate_gemini_config():
@@ -10,8 +19,8 @@ def validate_gemini_config():
     api_key = os.getenv('GEMINI_API_KEY', '').strip()
     if not api_key or api_key == 'your-gemini-api-key-here':
         raise RuntimeError(
-            'GEMINI_API_KEY is missing in .env! '
-            'Please set a valid GEMINI_API_KEY in d:\\API\\.env before starting BuildPath AI.'
+            'GEMINI_API_KEY is missing! '
+            'Please set a valid GEMINI_API_KEY in .env or Render Environment Variables before starting BuildBuddy.'
         )
 
 
@@ -28,7 +37,11 @@ from routes.admin import admin_bp
 from routes.mentor import mentor_bp
 from routes.workspace_tools import workspace_tools_bp
 
-app = Flask(__name__, static_folder='static', static_url_path='')
+STATIC_DIR = os.path.join(BASE_DIR, 'static')
+if not os.path.isdir(STATIC_DIR) and os.path.isdir(os.path.join(NEW_SUBDIR, 'static')):
+    STATIC_DIR = os.path.join(NEW_SUBDIR, 'static')
+
+app = Flask(__name__, static_folder=STATIC_DIR, static_url_path='')
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'dev-secret-key')
 
 
@@ -59,17 +72,18 @@ init_db()
 
 @app.route('/')
 def serve_index():
-    return send_from_directory('static', 'index.html')
+    return send_from_directory(app.static_folder, 'index.html')
 
 
 @app.route('/<path:path>')
 def serve_static(path):
     file_path = os.path.join(app.static_folder, path)
     if os.path.isfile(file_path):
-        return send_from_directory('static', path)
-    return send_from_directory('static', 'index.html')
+        return send_from_directory(app.static_folder, path)
+    return send_from_directory(app.static_folder, 'index.html')
 
 
 if __name__ == '__main__':
     port = int(os.getenv('PORT', 5000))
-    app.run(debug=True, port=port, host='0.0.0.0')
+    debug_mode = os.getenv('FLASK_DEBUG', 'false').lower() == 'true'
+    app.run(debug=debug_mode, port=port, host='0.0.0.0')
